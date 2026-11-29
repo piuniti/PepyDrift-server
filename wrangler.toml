@@ -3,15 +3,15 @@ main = "src/index.js"
 compatibility_date = "2025-09-01"
 
 [[durable_objects.bindings]]
-name = "Room"
+name = "ROOM"
 class_name = "Room"
 
 [[durable_objects.bindings]]
-name = "Board"
+name = "BOARD"
 class_name = "Board"
 
 [[durable_objects.bindings]]
-name = "Lobby"
+name = "LOBBY"
 class_name = "Lobby"
 
 [[migrations]]
