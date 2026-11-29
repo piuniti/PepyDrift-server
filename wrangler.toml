@@ -16,4 +16,4 @@ class_name = "Lobby"
 
 [[migrations]]
 tag = "pd1"
-new_sqlite_classes = ["Room", "Lobby", "Board"]
+new_sqlite_classes = ["Room", "Lobby", "Board"] 
