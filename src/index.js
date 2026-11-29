@@ -33,14 +33,15 @@ export default {
       if (!ID_RE.test(room)) room = "main";
       return env.ROOM.get(env.ROOM.idFromName(room)).fetch(req);
     }
+    const guard = async (f) => { try { return await f(); } catch (e) { return json({ error: "durable-object-failed", message: String((e && e.message) || e) }, 500); } };
     if (url.pathname.startsWith("/board")) {
       const h = new Headers(req.headers);
       const c = String((req.cf && req.cf.country) || "").toUpperCase();
       h.set("x-country", /^[A-Z]{2}$/.test(c) && c !== "T1" ? c : "XX"); // sovrascritto sempre: il client non puo' falsificarlo
-      return env.BOARD.get(env.BOARD.idFromName("main")).fetch(new Request(req, { headers: h }));
+      return guard(() => env.BOARD.get(env.BOARD.idFromName("main")).fetch(new Request(req, { headers: h })));
     }
     if (url.pathname.startsWith("/lobbies")) {
-      return env.LOBBY.get(env.LOBBY.idFromName("main")).fetch(req);
+      return guard(() => env.LOBBY.get(env.LOBBY.idFromName("main")).fetch(req));
     }
     return json({ ok: true, service: "pepydrift" });
   },
@@ -225,7 +226,7 @@ const SNAP_MS = 5 * 60 * 1000;
 const TOP_N = 10;
 const T_MIN = 5, T_MAX = 1800;   // secondi: fuori da questo intervallo = scartato
 
-export class Board {
+export class Scores {
   constructor(state) {
     this.sql = state.storage.sql;
     this.snaps = new Map(); // 'ambito' -> {at, rows}
@@ -300,5 +301,10 @@ export class Board {
     const cc = /^[A-Z]{2}$/.test(mc || "") && mc !== "XX" ? mc : null;
     return json({ at: snap.at, next: snap.at + SNAP_MS, scope: scope || null, mc: cc, rows, me });
   }
-                      }
-        
+}
+
+// Classe precedente della classifica: resta esportata perche' Cloudflare l'ha gia' registrata.
+export class Board {
+  constructor(state, env) { this.state = state; this.env = env; }
+  async fetch() { return json({ ok: true, legacy: "board" }); }
+}
