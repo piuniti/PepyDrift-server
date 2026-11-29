@@ -1,7 +1,7 @@
 // PepyDrift server: relay (una stanza = un Durable Object) + bacheca matchmaking + classifica.
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const MODE_RE = /^[A-Za-z0-9_-]{1,16}$/;
+const MODE_RE = /^[A-Za-z0-9_-]{1,16}$/; 
 const LOBBY_TTL = 20000;
 const MAX_PEERS = 12;
 const MAX_MSG = 16384;
