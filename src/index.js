@@ -21,6 +21,13 @@ export default {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 
+    // Diagnosi: se un binding manca, risponde con un messaggio chiaro invece dell'errore 1101.
+    const missing = ["ROOM", "BOARD", "LOBBY"].filter((k) => !env || !env[k]);
+    if (url.pathname === "/health") return json({ ok: missing.length === 0, missing });
+    if (missing.length && url.pathname !== "/") {
+      return json({ error: "binding-missing", missing, hint: "Workers > Settings > Bindings: ROOM->Room, BOARD->Board, LOBBY->Lobby" }, 503);
+    }
+
     if (req.headers.get("Upgrade") === "websocket") {
       let room = url.searchParams.get("room") || "main";
       if (!ID_RE.test(room)) room = "main";
@@ -293,5 +300,5 @@ export class Board {
     const cc = /^[A-Z]{2}$/.test(mc || "") && mc !== "XX" ? mc : null;
     return json({ at: snap.at, next: snap.at + SNAP_MS, scope: scope || null, mc: cc, rows, me });
   }
-          }
-      
+                      }
+        
