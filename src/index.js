@@ -1,5 +1,4 @@
-// PepyDrift server: relay (una stanza = un Durable Object) + bacheca matchmaking.
-// Protocollo relay identico a quello gia' usato dal gioco (reg/con/d/x/p).
+// PepyDrift server: relay (una stanza = un Durable Object) + bacheca matchmaking + classifica.
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MODE_RE = /^[A-Za-z0-9_-]{1,16}$/;
@@ -38,6 +37,13 @@ export default {
     return json({ ok: true, service: "pepydrift" });
   },
 };
+
+// Classe del vecchio relay: autonoma (non estende nessuna classe). Resta esportata perche'
+// Cloudflare l'ha gia' registrata; il nuovo server non la usa.
+export class Hub {
+  constructor(state, env) { this.state = state; this.env = env; }
+  async fetch() { return json({ ok: true, legacy: "hub" }); }
+}
 
 // ---------------------------------------------------------------- relay
 export class Room {
@@ -142,10 +148,6 @@ export class Room {
     }, 10000);
   }
 }
-
-// Classe del vecchio relay: resta esportata perche' Cloudflare l'ha gia' registrata
-// e rifiuta il deploy se sparisce. Funziona come Room.
-export class Hub extends Room {}
 
 // ---------------------------------------------------------------- bacheca
 export class Lobby {
@@ -280,4 +282,4 @@ export class Board {
     const cc = /^[A-Z]{2}$/.test(mc || "") && mc !== "XX" ? mc : null;
     return json({ at: snap.at, next: snap.at + SNAP_MS, scope: scope || null, mc: cc, rows, me });
   }
-                     }
+  }
