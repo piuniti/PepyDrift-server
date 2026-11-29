@@ -280,4 +280,4 @@ export class Board {
     const cc = /^[A-Z]{2}$/.test(mc || "") && mc !== "XX" ? mc : null;
     return json({ at: snap.at, next: snap.at + SNAP_MS, scope: scope || null, mc: cc, rows, me });
   }
-                                                       }
+                     }
