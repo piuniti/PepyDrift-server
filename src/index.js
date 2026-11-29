@@ -1,12 +1,11 @@
-// PepyDrift server: relay (una stanza = un Durable Object) + bacheca matchmaking.
-// Protocollo relay identico a quello gia' usato dal gioco (reg/con/d/x/p).
+// PepyDrift server: relay (una stanza = un Durable Object) + bacheca matchmaking + classifica.
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MODE_RE = /^[A-Za-z0-9_-]{1,16}$/;
-const LOBBY_TTL = 20000;      // una stanza in bacheca scade dopo 20s senza battito
-const MAX_PEERS = 12;         // 8 piloti + margine
-const MAX_MSG = 16384;        // byte massimi per messaggio
-const IDLE_MS = 40000;        // socket muto da 40s = chiuso
+const LOBBY_TTL = 20000;
+const MAX_PEERS = 12;
+const MAX_MSG = 16384;
+const IDLE_MS = 40000;
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
@@ -29,7 +28,7 @@ export default {
     if (url.pathname.startsWith("/board")) {
       const h = new Headers(req.headers);
       const c = String((req.cf && req.cf.country) || "").toUpperCase();
-      h.set("x-country", /^[A-Z]{2}$/.test(c) && c !== "T1" ? c : "XX"); // sovrascritto sempre: il client non puo' falsificarlo
+      h.set("x-country", /^[A-Z]{2}$/.test(c) && c !== "T1" ? c : "XX");
       return env.BOARD.get(env.BOARD.idFromName("main")).fetch(new Request(req, { headers: h }));
     }
     if (url.pathname.startsWith("/lobbies")) {
@@ -43,8 +42,8 @@ export default {
 export class Room {
   constructor(state) {
     this.state = state;
-    this.peers = new Map();  // id -> socket
-    this.conns = new Map();  // g -> {a: socket, b: socket}
+    this.peers = new Map();
+    this.conns = new Map();
     this.g = 0;
   }
 
@@ -130,7 +129,6 @@ export class Room {
     try { ws.close(); } catch (e) {}
   }
 
-  // pulizia dei socket "fantasma" (telefono spento senza chiudere)
   arm() {
     if (this.armed) return;
     this.armed = true;
@@ -145,11 +143,6 @@ export class Room {
 }
 
 // ---------------------------------------------------------------- bacheca
-// Stessa forma dell'API REST di Firebase usata dal gioco:
-//   GET    /lobbies.json
-//   PUT    /lobbies/<modalita>/<id>.json   body {n,t,lk,lv}
-//   DELETE /lobbies/<modalita>/<id>.json
-// Tutto in memoria: le stanze durano pochi secondi, non serve un database.
 export class Lobby {
   constructor() { this.modes = new Map(); }
 
@@ -164,7 +157,7 @@ export class Lobby {
   async fetch(req) {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\.json$/, "").replace(/\/+$/, "");
-    const parts = path.split("/").filter(Boolean); // ["lobbies", mode?, id?]
+    const parts = path.split("/").filter(Boolean);
     this.sweep();
 
     if (req.method === "GET" && parts.length === 1) {
@@ -203,19 +196,15 @@ export class Lobby {
 }
 
 // ---------------------------------------------------------------- classifica
-// Un record per giocatore (il suo miglior tempo), salvato in SQLite dentro il
-// Durable Object. La top 10 e' una "foto" che si rinnova al massimo ogni 5 minuti.
-//   POST /board/score   {uid, name, t}      -> salva se e' il tuo nuovo migliore
-//   GET  /board/top?uid=...&c=IT            -> mondiale (senza c) o di un paese: {at,next,mc,rows,me}
 const SNAP_MS = 5 * 60 * 1000;
 const TOP_N = 10;
-const T_MIN = 5, T_MAX = 1800;   // secondi: fuori da questo intervallo = scartato
+const T_MIN = 5, T_MAX = 1800;
 
 export class Board {
   constructor(state) {
     this.sql = state.storage.sql;
-    this.snaps = new Map(); // 'ambito' -> {at, rows}
-    this.last = new Map(); // uid -> ultimo invio (anti-spam)
+    this.snaps = new Map();
+    this.last = new Map();
     state.blockConcurrencyWhile(async () => {
       this.sql.exec("CREATE TABLE IF NOT EXISTS scores (uid TEXT PRIMARY KEY, n TEXT NOT NULL, t REAL NOT NULL, ts INTEGER NOT NULL)");
       this.sql.exec("CREATE INDEX IF NOT EXISTS scores_t ON scores (t)");
@@ -255,7 +244,7 @@ export class Board {
     } else if (t < row.t) {
       this.sql.exec("UPDATE scores SET n = ?, t = ?, ts = ?, c = ? WHERE uid = ?", name, t, now, country, uid);
     } else {
-      this.sql.exec("UPDATE scores SET n = ?, c = ? WHERE uid = ?", name, country, uid); // aggiorna nome e paese
+      this.sql.exec("UPDATE scores SET n = ?, c = ? WHERE uid = ?", name, country, uid);
     }
     return json({ ok: true });
   }
@@ -286,4 +275,4 @@ export class Board {
     const cc = /^[A-Z]{2}$/.test(mc || "") && mc !== "XX" ? mc : null;
     return json({ at: snap.at, next: snap.at + SNAP_MS, scope: scope || null, mc: cc, rows, me });
   }
-}
+    }
