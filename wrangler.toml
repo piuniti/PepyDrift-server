@@ -14,6 +14,10 @@ class_name = "Scores"
 name = "LOBBY"
 class_name = "Lobby"
 
+[[durable_objects.bindings]]
+name = "SOCIAL"
+class_name = "Social"
+
 [[migrations]]
 tag = "pd1"
 new_sqlite_classes = ["Room", "Lobby", "Board"]
@@ -21,3 +25,7 @@ new_sqlite_classes = ["Room", "Lobby", "Board"]
 [[migrations]]
 tag = "pd2"
 new_sqlite_classes = ["Scores"]
+
+[[migrations]]
+tag = "pd3"
+new_sqlite_classes = ["Social"]
