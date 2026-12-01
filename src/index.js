@@ -23,7 +23,7 @@ export default {
 
     // Diagnosi: se un binding manca, risponde con un messaggio chiaro invece dell'errore 1101.
     const missing = ["ROOM", "BOARD", "LOBBY"].filter((k) => !env || !env[k]);
-    if (url.pathname === "/health") return json({ ok: missing.length === 0, missing });
+    if (url.pathname === "/health") return json({ ok: missing.length === 0, missing, social: !!(env && env.SOCIAL) });
     if (missing.length && url.pathname !== "/") {
       return json({ error: "binding-missing", missing, hint: "Workers > Settings > Bindings: ROOM->Room, BOARD->Board, LOBBY->Lobby" }, 503);
     }
@@ -39,6 +39,10 @@ export default {
       const c = String((req.cf && req.cf.country) || "").toUpperCase();
       h.set("x-country", /^[A-Z]{2}$/.test(c) && c !== "T1" ? c : "XX"); // sovrascritto sempre: il client non puo' falsificarlo
       return guard(() => env.BOARD.get(env.BOARD.idFromName("main")).fetch(new Request(req, { headers: h })));
+    }
+    if (url.pathname.startsWith("/db/")) {
+      if (!env.SOCIAL) return json({ error: "binding-missing", missing: ["SOCIAL"], hint: "Workers > Settings > Bindings: SOCIAL->Social" }, 503);
+      return guard(() => env.SOCIAL.get(env.SOCIAL.idFromName("main")).fetch(req));
     }
     if (url.pathname.startsWith("/lobbies")) {
       return guard(() => env.LOBBY.get(env.LOBBY.idFromName("main")).fetch(req));
@@ -222,7 +226,7 @@ export class Lobby {
 // Durable Object. La top 10 e' una "foto" che si rinnova al massimo ogni 5 minuti.
 //   POST /board/score   {uid, name, t}      -> salva se e' il tuo nuovo migliore
 //   GET  /board/top?uid=...&c=IT            -> mondiale (senza c) o di un paese: {at,next,mc,rows,me}
-const SNAP_MS = 5 * 60 * 1000;
+const SNAP_MS = 2000; // piccola cache anti-flood: la classifica e' praticamente in tempo reale
 const TOP_N = 10;
 const T_MIN = 5, T_MAX = 1800;   // secondi: fuori da questo intervallo = scartato
 
@@ -307,4 +311,86 @@ export class Scores {
 export class Board {
   constructor(state, env) { this.state = state; this.env = env; }
   async fetch() { return json({ ok: true, legacy: "board" }); }
+}
+
+// ---------------------------------------------------------------- amici (nomi + richieste)
+// Sostituisce Firebase. Stessa forma dell'API REST usata dal gioco:
+//   GET/PUT/DELETE /db/names/<chiave>.json                    -> registro dei nomi
+//   GET            /db/fr/<ID>.json                           -> {req:{..},acc:{..},dec:{..}}
+//   PUT/DELETE     /db/fr/<ID>/<req|acc|dec>/<ID2>.json       -> richieste di amicizia
+const SEG_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const FID_RE = /^[A-Z2-9]{6}$/;
+const NAME_TTL = 30 * 864e5, FR_TTL = 14 * 864e5;
+
+export class Social {
+  constructor(state) {
+    this.sql = state.storage.sql;
+    this.swept = 0;
+    state.blockConcurrencyWhile(async () => {
+      this.sql.exec("CREATE TABLE IF NOT EXISTS kv (p TEXT PRIMARY KEY, v TEXT NOT NULL, ts INTEGER NOT NULL)");
+    });
+  }
+
+  sweep(now) {
+    if (now - this.swept < 3600000) return;
+    this.swept = now;
+    this.sql.exec("DELETE FROM kv WHERE p LIKE 'names/%' AND ts < ?", now - NAME_TTL);
+    this.sql.exec("DELETE FROM kv WHERE p LIKE 'fr/%' AND ts < ?", now - FR_TTL);
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    const segs = url.pathname.replace(/^\/db\//, "").replace(/\.json$/, "").split("/").filter(Boolean);
+    if (!segs.length || !segs.every((x) => SEG_RE.test(x))) return json({ error: "bad path" }, 400);
+    const root = segs[0], now = Date.now();
+    this.sweep(now);
+    const path = segs.join("/");
+
+    if (req.method === "GET") {
+      if (root !== "names" && root !== "fr") return json({ error: "bad path" }, 400);
+      const exact = this.sql.exec("SELECT v FROM kv WHERE p = ?", path).toArray()[0];
+      if (exact) return json(JSON.parse(exact.v));
+      const rows = this.sql.exec("SELECT p, v FROM kv WHERE p LIKE ? ESCAPE '!' LIMIT 300", path.replace(/[%_!]/g, "!$&") + "/%").toArray();
+      if (!rows.length) return json(null);
+      const out = {};
+      for (const r of rows) {
+        const rel = r.p.slice(path.length + 1).split("/");
+        let o = out;
+        for (let i = 0; i < rel.length - 1; i++) o = o[rel[i]] || (o[rel[i]] = {});
+        o[rel[rel.length - 1]] = JSON.parse(r.v);
+      }
+      return json(out);
+    }
+
+    if (req.method === "DELETE") {
+      if (!((root === "names" && segs.length === 2) || (root === "fr" && segs.length === 4))) return json({ error: "bad path" }, 400);
+      this.sql.exec("DELETE FROM kv WHERE p = ?", path);
+      return json(null);
+    }
+
+    if (req.method === "PUT") {
+      const isName = root === "names" && segs.length === 2;
+      const isReq = root === "fr" && segs.length === 4 && ["req", "acc", "dec"].includes(segs[2]) && FID_RE.test(segs[1]) && FID_RE.test(segs[3]);
+      if (!isName && !isReq) return json({ error: "bad path" }, 400);
+      let b;
+      try { const txt = await req.text(); if (txt.length > 600) return json({ error: "too big" }, 413); b = JSON.parse(txt); } catch (e) { return json({ error: "bad json" }, 400); }
+      if (!b || typeof b !== "object") return json({ error: "bad value" }, 400);
+      const t = Number(b.t);
+      const v = { t: Number.isFinite(t) ? t : now };
+      if (typeof b.nm === "string") v.nm = b.nm.replace(/[^\p{L}\p{N} _.\-]/gu, "").trim().slice(0, 14);
+      if (isName) {
+        if (typeof b.f !== "string" || !FID_RE.test(b.f)) return json({ error: "bad id" }, 400);
+        v.f = b.f;
+        const old = this.sql.exec("SELECT v FROM kv WHERE p = ?", path).toArray()[0];
+        if (old) { const o = JSON.parse(old.v); if (o.f !== v.f && now - (+o.t || 0) < NAME_TTL) return json({ error: "name taken" }, 409); }
+      } else {
+        const cnt = this.sql.exec("SELECT COUNT(*) AS c FROM kv WHERE p LIKE ?", "fr/" + segs[1] + "/" + segs[2] + "/%").toArray()[0].c;
+        const has = this.sql.exec("SELECT 1 AS x FROM kv WHERE p = ?", path).toArray()[0];
+        if (cnt >= 60 && !has) return json({ error: "too many" }, 429);
+      }
+      this.sql.exec("INSERT INTO kv (p, v, ts) VALUES (?, ?, ?) ON CONFLICT(p) DO UPDATE SET v = excluded.v, ts = excluded.ts", path, JSON.stringify(v), now);
+      return json(v);
+    }
+    return json({ error: "not found" }, 404);
+  }
 }
